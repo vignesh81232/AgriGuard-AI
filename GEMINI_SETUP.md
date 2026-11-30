@@ -16,15 +16,18 @@ commit `.env` or paste an API key into frontend code or chat.
 
 ## Deploy on Render
 
-Create a **Web Service** (not a Static Site) with:
+This repository includes a Render Blueprint in `render.yaml`. In Render, create
+a new Blueprint from the repository and provide `GEMINI_API_KEY` when prompted.
+The Blueprint creates a **Web Service** (not a Static Site) with:
 
-- Build command: `npm install && npm run build`
+- Build command: `npm ci && npm run build`
 - Start command: `npm start`
-- Environment variable: `GEMINI_API_KEY` (set it in Render's dashboard)
+- Health check: `/api/health`
 
 The server serves the built frontend and the `/api/diagnose` endpoint from the
 same origin. The diagnosis endpoint is rate-limited to 15 requests per IP every
-15 minutes.
+15 minutes. Keep the Gemini key in Render's environment settings; never add it
+to frontend configuration or commit it to the repository.
 
 ## Generate a leaf illustration
 

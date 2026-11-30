@@ -449,7 +449,7 @@ function PreventionChecklist({ diagnosis }: { diagnosis: Diagnosis }) {
 
 export default function ResultsDashboard({ diagnosis }: { diagnosis: Diagnosis }) {
   return (
-    <div className="mt-8 space-y-8">
+    <div className="results-entry mt-8 space-y-8">
       <SeverityMeter diagnosis={diagnosis} />
       <LeafComparison diagnosis={diagnosis} />
       <Remedies diagnosis={diagnosis} />

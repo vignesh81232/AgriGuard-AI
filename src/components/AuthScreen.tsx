@@ -8,6 +8,7 @@ import {
   type AccountErrorKind,
 } from "../lib/localAccounts";
 import type { TranslationKey } from "../i18n/translations";
+import { LeafIcon } from "./icons";
 
 interface Props {
   onAuthenticated: (username: string) => Promise<void>;
@@ -56,11 +57,13 @@ export default function AuthScreen({ onAuthenticated }: Props) {
   };
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md items-center px-4 py-10">
-      <Card className="w-full !p-6 sm:!p-8">
+    <main className="auth-screen relative mx-auto flex min-h-[calc(100vh-4rem)] w-full items-center justify-center overflow-hidden px-4 py-10">
+      <span aria-hidden="true" className="auth-orb auth-orb-one" />
+      <span aria-hidden="true" className="auth-orb auth-orb-two" />
+      <Card className="auth-card relative z-10 w-full max-w-md !p-6 shadow-xl sm:!p-8">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary-200/60 text-primary-700">
-            <span className="font-heading text-2xl font-bold">A</span>
+          <span className="auth-logo mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary-600 text-on-primary shadow-md">
+            <LeafIcon size={27} />
           </span>
           <h1 className="font-heading text-2xl text-foreground">
             {creating ? t("authCreateTitle") : t("authLoginTitle")}
@@ -79,7 +82,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
               minLength={3}
               maxLength={24}
               required
-              className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground"
+              className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground transition-shadow focus-visible:shadow-md"
             />
           </label>
 
@@ -92,7 +95,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
               autoComplete={creating ? "new-password" : "current-password"}
               minLength={creating ? 8 : undefined}
               required
-              className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground"
+              className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground transition-shadow focus-visible:shadow-md"
             />
           </label>
 
@@ -108,7 +111,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
                 autoComplete="new-password"
                 minLength={8}
                 required
-                className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground"
+                className="w-full rounded-xl border border-border bg-white px-4 py-3 text-base text-foreground transition-shadow focus-visible:shadow-md"
               />
             </label>
           ) : null}
@@ -122,7 +125,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-xl bg-primary-600 px-4 py-3 font-bold text-on-primary transition-colors hover:bg-primary-700 disabled:cursor-wait disabled:opacity-60"
+            className="w-full rounded-xl bg-primary-600 px-4 py-3 font-bold text-on-primary shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-primary-700 hover:shadow-md disabled:cursor-wait disabled:opacity-60"
           >
             {submitting
               ? t("authWorking")

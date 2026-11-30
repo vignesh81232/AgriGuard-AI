@@ -33,7 +33,7 @@ export default function TopBar({ username, onSignOut }: Props) {
   }, [profileOpen]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-white/85 backdrop-blur-md">
+    <header className="app-topbar sticky top-0 z-40 border-b border-border bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-on-primary shadow-sm">

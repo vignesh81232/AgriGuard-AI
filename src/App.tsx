@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import TopBar from "./components/TopBar";
 import CaptureCard from "./components/CaptureCard";
 import AuthScreen from "./components/AuthScreen";
+import DashboardHome from "./components/DashboardHome";
 import ResultsSummary from "./components/ResultsSummary";
 import ResultsDashboard from "./components/ResultsDashboard";
 import StoreLocator from "./components/StoreLocator";
@@ -17,7 +18,7 @@ import {
   type DiagnosisHistoryEntry,
 } from "./lib/localAccounts";
 import { useI18n } from "./i18n";
-import { WifiOffIcon, ArrowDownIcon, EditIcon, LeafIcon, TrashIcon } from "./components/icons";
+import { WifiOffIcon, EditIcon, TrashIcon } from "./components/icons";
 
 const CROP_KEYS: Record<Crop, TranslationKey> = {
   tomato: "cropTomato",
@@ -57,7 +58,6 @@ export default function App() {
         if (!active) return;
         setUsername(signedInUser);
         setHistory(entries);
-        setDiagnosis(entries[0]?.diagnosis ?? null);
       } catch {
         if (active) setStorageError(true);
       } finally {
@@ -84,7 +84,7 @@ export default function App() {
     const entries = await loadDiagnosisHistory(signedInUser);
     setUsername(signedInUser);
     setHistory(entries);
-    setDiagnosis(entries[0]?.diagnosis ?? null);
+    setDiagnosis(null);
     setStorageError(false);
   };
 
@@ -249,12 +249,16 @@ export default function App() {
             </section>
           </aside>
 
-          <main id="app-home" className="mx-auto w-full max-w-2xl min-w-0 px-0 pb-8 pt-1">
+          <main id="app-home" className="mx-auto w-full max-w-5xl min-w-0 px-0 pb-8 pt-1">
             {!diagnosis ? (
-              <section className="mb-6 text-center">
-                <h1 className="font-heading text-3xl leading-tight text-foreground">{t("heroTitle")}</h1>
-                <p className="mx-auto mt-2 max-w-md text-base text-foreground/70">{t("heroSubtitle")}</p>
-              </section>
+              <DashboardHome
+                username={username}
+                history={history}
+                onStartScan={() =>
+                  document.getElementById("capture-diagnosis")?.scrollIntoView({ behavior: "smooth" })
+                }
+                onSelectDiagnosis={(entry) => setDiagnosis(entry.diagnosis)}
+              />
             ) : null}
 
             {offline && diagnosis ? (
@@ -277,10 +281,16 @@ export default function App() {
             ) : null}
 
             {!diagnosis ? (
-              <CaptureCard
-                key={captureKey}
-                onDiagnose={(result) => void handleDiagnose(result)}
-              />
+              <section id="capture-diagnosis" className="mt-8 scroll-mt-24">
+                <div className="mb-4">
+                  <h2 className="font-heading text-xl text-foreground">{t("heroTitle")}</h2>
+                  <p className="mt-1 text-sm text-foreground/65">{t("heroSubtitle")}</p>
+                </div>
+                <CaptureCard
+                  key={captureKey}
+                  onDiagnose={(result) => void handleDiagnose(result)}
+                />
+              </section>
             ) : null}
 
             {diagnosis ? (
@@ -289,21 +299,7 @@ export default function App() {
                 <ResultsDashboard diagnosis={diagnosis} />
                 <StoreLocator crop={diagnosis.crop} />
               </div>
-            ) : (
-              <section className="mt-8">
-                <div className="mb-4 flex items-center gap-2 text-foreground/45">
-                  <ArrowDownIcon size={16} />
-                  <h2 className="font-heading text-sm uppercase tracking-widest">{t("resultsTitle")}</h2>
-                </div>
-                <div className="rounded-2xl border border-border bg-white p-10 text-center shadow-sm">
-                  <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-primary-200/50 text-primary-700">
-                    <LeafIcon size={24} />
-                  </span>
-                  <h3 className="font-heading text-lg text-foreground">{t("emptyTitle")}</h3>
-                  <p className="mx-auto mt-1 max-w-sm text-sm text-foreground/60">{t("emptyBody")}</p>
-                </div>
-              </section>
-            )}
+            ) : null}
 
           </main>
         </div>
