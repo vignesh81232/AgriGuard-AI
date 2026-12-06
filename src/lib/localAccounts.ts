@@ -1,7 +1,8 @@
 import type { Diagnosis } from "./diagnose";
+import type { CropMonitoringTimeline } from "./cropMonitoring";
 
 const DATABASE_NAME = "agriguard-local-accounts";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const SESSION_KEY = "agriguard:local-user";
 const PASSWORD_ITERATIONS = 310_000;
 
@@ -55,6 +56,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains("history")) {
         const history = database.createObjectStore("history", { keyPath: "id" });
         history.createIndex("username", "username", { unique: false });
+      }
+      if (!database.objectStoreNames.contains("monitoring")) {
+        const monitoring = database.createObjectStore("monitoring", { keyPath: "scanId" });
+        monitoring.createIndex("username", "username", { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -243,8 +248,47 @@ export async function deleteDiagnosisForAccount(username: string, entryId: strin
     )) as DiagnosisHistoryEntry | undefined;
     if (!entry || entry.username !== username) return;
 
+    const transaction = database.transaction(["history", "monitoring"], "readwrite");
+    transaction.objectStore("history").delete(entryId);
+    transaction.objectStore("monitoring").delete(entryId);
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new AccountError("storage-unavailable"));
+      transaction.onabort = () => reject(transaction.error ?? new AccountError("storage-unavailable"));
+    });
+  } catch {
+    throw new AccountError("storage-unavailable");
+  }
+}
+
+export async function loadMonitoringTimeline(
+  username: string,
+  scanId: string,
+): Promise<CropMonitoringTimeline | null> {
+  const database = await openDatabase();
+  const timeline = await requestResult(
+    database.transaction("monitoring", "readonly").objectStore("monitoring").get(scanId),
+  ) as CropMonitoringTimeline | undefined;
+  return timeline?.username === username ? timeline : null;
+}
+
+export async function loadMonitoringScanIds(username: string): Promise<string[]> {
+  const database = await openDatabase();
+  const records = await requestResult(
+    database.transaction("monitoring", "readonly").objectStore("monitoring").index("username").getAll(username),
+  ) as CropMonitoringTimeline[];
+  return records.map((record) => record.scanId);
+}
+
+export async function saveMonitoringTimeline(
+  username: string,
+  timeline: CropMonitoringTimeline,
+): Promise<void> {
+  if (timeline.username !== username) throw new AccountError("storage-unavailable");
+  const database = await openDatabase();
+  try {
     await requestResult(
-      database.transaction("history", "readwrite").objectStore("history").delete(entryId),
+      database.transaction("monitoring", "readwrite").objectStore("monitoring").put(timeline),
     );
   } catch {
     throw new AccountError("storage-unavailable");

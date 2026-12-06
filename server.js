@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   diagnoseWithGemini,
   generateHealthyCounterpart,
+  compareWithGemini,
   GeminiError,
 } from "./server/gemini.js";
 
@@ -18,7 +19,7 @@ const distPath = resolve("dist");
 const indexPath = resolve(distPath, "index.html");
 
 app.set("trust proxy", 1);
-app.use(express.json({ limit: "4mb" }));
+app.use(express.json({ limit: "7mb" }));
 
 app.get("/api/health", (_request, response) => {
   response.json({ ok: true, geminiConfigured: Boolean(process.env.GEMINI_API_KEY) });
@@ -118,6 +119,64 @@ app.post(
       }
       console.error("Unexpected Gemini image-generation failure.");
       return response.status(502).json({ error: "image-generation-unavailable" });
+    }
+  },
+);
+
+app.post(
+  "/api/compare-leaves",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "gemini-rate-limited" },
+  }),
+  async (request, response) => {
+    const body = request.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return response.status(400).json({ error: "invalid-request" });
+    }
+
+    const previousMatch =
+      typeof body.previousImageDataUrl === "string" ? imagePattern.exec(body.previousImageDataUrl) : null;
+    const currentMatch =
+      typeof body.currentImageDataUrl === "string" ? imagePattern.exec(body.currentImageDataUrl) : null;
+    const maxImageBytes = 2_500_000;
+    if (
+      !previousMatch ||
+      !currentMatch ||
+      Math.floor((previousMatch[2].length * 3) / 4) > maxImageBytes ||
+      Math.floor((currentMatch[2].length * 3) / 4) > maxImageBytes
+    ) {
+      return response.status(400).json({ error: "invalid-image" });
+    }
+
+    const selectedCrop = body.crop === null ? null : body.crop;
+    if (
+      (selectedCrop !== null && !supportedCrops.has(selectedCrop)) ||
+      typeof body.language !== "string" ||
+      !supportedLanguages.has(body.language)
+    ) {
+      return response.status(400).json({ error: "invalid-request" });
+    }
+
+    try {
+      const comparison = await compareWithGemini({
+        previousImage: previousMatch[2],
+        previousMimeType: previousMatch[1],
+        currentImage: currentMatch[2],
+        currentMimeType: currentMatch[1],
+        crop: selectedCrop,
+        language: body.language,
+      });
+      return response.json(comparison);
+    } catch (error) {
+      if (error instanceof GeminiError) {
+        return response.status(error.status).json({ error: error.code });
+      }
+      console.error("Unexpected Gemini comparison failure.");
+      return response.status(502).json({ error: "gemini-unavailable" });
     }
   },
 );

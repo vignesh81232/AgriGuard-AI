@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import TopBar from "./components/TopBar";
 import CaptureCard from "./components/CaptureCard";
 import AuthScreen from "./components/AuthScreen";
@@ -6,6 +6,7 @@ import DashboardHome from "./components/DashboardHome";
 import ResultsSummary from "./components/ResultsSummary";
 import ResultsDashboard from "./components/ResultsDashboard";
 import StoreLocator from "./components/StoreLocator";
+import CropMonitoring from "./components/CropMonitoring";
 import { getDisease, getLocalized } from "./data/diseases";
 import type { Crop, TranslationKey } from "./i18n/translations";
 import type { Diagnosis } from "./lib/diagnose";
@@ -13,12 +14,13 @@ import {
   getLocalSession,
   deleteDiagnosisForAccount,
   loadDiagnosisHistory,
+  loadMonitoringScanIds,
   saveDiagnosisForAccount,
   signOutLocalAccount,
   type DiagnosisHistoryEntry,
 } from "./lib/localAccounts";
 import { useI18n } from "./i18n";
-import { WifiOffIcon, EditIcon, TrashIcon } from "./components/icons";
+import { WifiOffIcon, EditIcon, LeafIcon, TrashIcon } from "./components/icons";
 
 const CROP_KEYS: Record<Crop, TranslationKey> = {
   tomato: "cropTomato",
@@ -42,6 +44,8 @@ export default function App() {
   const [storageError, setStorageError] = useState(false);
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const [history, setHistory] = useState<DiagnosisHistoryEntry[]>([]);
+  const [trackedScanIds, setTrackedScanIds] = useState<Set<string>>(() => new Set());
+  const [activeMonitoringEntry, setActiveMonitoringEntry] = useState<DiagnosisHistoryEntry | null>(null);
   const [historySaveError, setHistorySaveError] = useState(false);
   const [historyDeleteError, setHistoryDeleteError] = useState(false);
   const [deletingHistoryId, setDeletingHistoryId] = useState<string | null>(null);
@@ -55,9 +59,11 @@ export default function App() {
         const signedInUser = await getLocalSession();
         if (!signedInUser) return;
         const entries = await loadDiagnosisHistory(signedInUser);
+        const trackedIds = await loadMonitoringScanIds(signedInUser);
         if (!active) return;
         setUsername(signedInUser);
         setHistory(entries);
+        setTrackedScanIds(new Set(trackedIds));
       } catch {
         if (active) setStorageError(true);
       } finally {
@@ -82,11 +88,27 @@ export default function App() {
 
   const handleAuthenticated = async (signedInUser: string) => {
     const entries = await loadDiagnosisHistory(signedInUser);
+    const trackedIds = await loadMonitoringScanIds(signedInUser);
     setUsername(signedInUser);
     setHistory(entries);
+    setTrackedScanIds(new Set(trackedIds));
     setDiagnosis(null);
+    setActiveMonitoringEntry(null);
     setStorageError(false);
   };
+
+  const openMonitoring = (entry: DiagnosisHistoryEntry) => {
+    setDiagnosis(entry.diagnosis);
+    setActiveMonitoringEntry(entry);
+    document.getElementById("app-home")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const handleMonitoringStarted = useCallback((scanId: string) => {
+    setTrackedScanIds((previous) => {
+      if (previous.has(scanId)) return previous;
+      return new Set(previous).add(scanId);
+    });
+  }, []);
 
   const handleDiagnose = async (result: Diagnosis) => {
     if (!username) return;
@@ -110,6 +132,12 @@ export default function App() {
       await deleteDiagnosisForAccount(username, entry.id);
       const remaining = history.filter((item) => item.id !== entry.id);
       setHistory(remaining);
+      setTrackedScanIds((previous) => {
+        const next = new Set(previous);
+        next.delete(entry.id);
+        return next;
+      });
+      if (activeMonitoringEntry?.id === entry.id) setActiveMonitoringEntry(null);
       if (diagnosis === entry.diagnosis) {
         setDiagnosis(remaining[0]?.diagnosis ?? null);
         if (remaining.length === 0) setCaptureKey((key) => key + 1);
@@ -126,7 +154,9 @@ export default function App() {
       signOutLocalAccount();
       setUsername(null);
       setHistory([]);
+      setTrackedScanIds(new Set());
       setDiagnosis(null);
+      setActiveMonitoringEntry(null);
       setStorageError(false);
     } catch {
       setStorageError(true);
@@ -164,6 +194,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setDiagnosis(null);
+                  setActiveMonitoringEntry(null);
                   setHistorySaveError(false);
                   setCaptureKey((key) => key + 1);
                   document.getElementById("app-home")?.scrollIntoView({ behavior: "smooth" });
@@ -221,6 +252,7 @@ export default function App() {
                             aria-pressed={diagnosis === entry.diagnosis}
                             onClick={() => {
                               setDiagnosis(entry.diagnosis);
+                              setActiveMonitoringEntry(null);
                               document.getElementById("app-home")?.scrollIntoView({ behavior: "smooth" });
                             }}
                             className="min-w-0 flex-1 cursor-pointer px-2 py-2 text-left"
@@ -229,6 +261,23 @@ export default function App() {
                             <span className="mt-0.5 block truncate text-xs text-foreground/50">
                               {cropLabel} · {date}
                             </span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={
+                              trackedScanIds.has(entry.id)
+                                ? `${t("monitoringViewProgress")}: ${diagnosisName}`
+                                : `${t("monitoringTrackButton")}: ${diagnosisName}`
+                            }
+                            title={
+                              trackedScanIds.has(entry.id)
+                                ? t("monitoringViewProgress")
+                                : t("monitoringTrackButton")
+                            }
+                            onClick={() => openMonitoring(entry)}
+                            className="mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-primary-700 transition-colors hover:bg-primary-200/50"
+                          >
+                            <LeafIcon size={16} />
                           </button>
                           <button
                             type="button"
@@ -257,7 +306,10 @@ export default function App() {
                 onStartScan={() =>
                   document.getElementById("capture-diagnosis")?.scrollIntoView({ behavior: "smooth" })
                 }
-                onSelectDiagnosis={(entry) => setDiagnosis(entry.diagnosis)}
+                onSelectDiagnosis={(entry) => {
+                  setActiveMonitoringEntry(null);
+                  setDiagnosis(entry.diagnosis);
+                }}
               />
             ) : null}
 
@@ -293,8 +345,35 @@ export default function App() {
               </section>
             ) : null}
 
-            {diagnosis ? (
+            {activeMonitoringEntry ? (
+              <CropMonitoring
+                key={activeMonitoringEntry.id}
+                username={username}
+                entry={activeMonitoringEntry}
+                onBack={() => setActiveMonitoringEntry(null)}
+                onStarted={handleMonitoringStarted}
+              />
+            ) : diagnosis ? (
               <div className="mt-2">
+                {history.find((entry) => entry.diagnosis === diagnosis) ? (
+                  <div className="mb-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const entry = history.find((item) => item.diagnosis === diagnosis);
+                        if (entry) openMonitoring(entry);
+                      }}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-2.5 text-sm font-bold text-primary-800 shadow-sm transition-colors hover:bg-primary-200/30"
+                    >
+                      <LeafIcon size={17} />
+                      {history.some(
+                        (entry) => entry.diagnosis === diagnosis && trackedScanIds.has(entry.id),
+                      )
+                        ? t("monitoringViewProgress")
+                        : t("monitoringTrackButton")}
+                    </button>
+                  </div>
+                ) : null}
                 <ResultsSummary diagnosis={diagnosis} />
                 <ResultsDashboard diagnosis={diagnosis} />
                 <StoreLocator crop={diagnosis.crop} />

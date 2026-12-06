@@ -35,6 +35,16 @@ const responseSchema = {
     "careAdvice",
   ],
 };
+const comparisonStatuses = ["better", "similar", "worse", "unable-to-compare"];
+const comparisonResponseSchema = {
+  type: "OBJECT",
+  properties: {
+    status: { type: "STRING", enum: comparisonStatuses },
+    explanation: { type: "STRING" },
+    retakeAdvice: { type: "STRING" },
+  },
+  required: ["status", "explanation", "retakeAdvice"],
+};
 
 export class GeminiError extends Error {
   constructor(code, status) {
@@ -235,6 +245,127 @@ export async function diagnoseWithGemini({
   }
 
   return result;
+}
+
+export function normalizeGeminiComparison(value) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !comparisonStatuses.includes(value.status)
+  ) {
+    throw new GeminiError("gemini-unavailable", 502);
+  }
+  const explanation = boundedText(value.explanation, 500);
+  const retakeAdvice = boundedText(value.retakeAdvice, 300);
+  if (!explanation || (value.status === "unable-to-compare" && !retakeAdvice)) {
+    throw new GeminiError("gemini-unavailable", 502);
+  }
+  return {
+    status: value.status,
+    explanation,
+    ...(retakeAdvice ? { retakeAdvice } : {}),
+  };
+}
+
+export async function compareWithGemini({
+  previousImage,
+  previousMimeType,
+  currentImage,
+  currentMimeType,
+  crop,
+  language,
+}) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new GeminiError("gemini-not-configured", 503);
+
+  const languageName = LANGUAGES[language] ?? LANGUAGES.en;
+  const prompt = [
+    "Compare these two photos for visible changes on the same individual crop leaf.",
+    `The crop is ${crop ?? "not specified"}.`,
+    `Write explanation and retakeAdvice in ${languageName}.`,
+    "Return exactly one status: better, similar, worse, or unable-to-compare.",
+    "Choose unable-to-compare if either photo is blurry, the photos appear to show different leaves, the leaf is too small, or framing/angle/distance differs enough to make a fair visual comparison unreliable.",
+    "For unable-to-compare, give concise, specific advice in retakeAdvice about using a sharp photo of the same leaf, with similar angle, distance, and lighting. Otherwise set retakeAdvice to an empty string.",
+    "Describe only visible appearance. Be cautious and brief. Do not claim the plant is cured, diagnose a new condition, give treatment advice, or estimate a percentage or recovery score.",
+    "A visual comparison is not proof of recovery; note uncertainty in the explanation when appropriate.",
+  ].join("\n");
+
+  let response;
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        signal: AbortSignal.timeout(45_000),
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: `${prompt}\n\nPhoto 1 is the earlier image; photo 2 is the newer image.` },
+                { inlineData: { mimeType: previousMimeType, data: previousImage } },
+                { inlineData: { mimeType: currentMimeType, data: currentImage } },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: comparisonResponseSchema,
+            temperature: 0.1,
+            maxOutputTokens: 300,
+          },
+        }),
+      },
+    );
+  } catch (error) {
+    console.error(
+      "Gemini comparison request could not be completed:",
+      error instanceof Error ? error.name : "unknown error",
+    );
+    throw new GeminiError("gemini-unavailable", 502);
+  }
+
+  if (!response.ok) {
+    let apiErrorStatus = "unknown";
+    try {
+      const errorPayload = await response.json();
+      if (typeof errorPayload?.error?.status === "string") {
+        apiErrorStatus = errorPayload.error.status;
+      }
+    } catch {
+      apiErrorStatus = "unreadable error response";
+    }
+    console.error(`Gemini comparison API returned HTTP ${response.status} (${apiErrorStatus}).`);
+    throw new GeminiError(
+      response.status === 429 ? "gemini-rate-limited" : "gemini-unavailable",
+      response.status === 429 ? 429 : 502,
+    );
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new GeminiError("gemini-unavailable", 502);
+  }
+  const responseText = payload?.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text)
+    .filter((text) => typeof text === "string")
+    .join("");
+  if (!responseText) throw new GeminiError("gemini-unavailable", 502);
+
+  let parsed;
+  try {
+    parsed = JSON.parse(responseText);
+  } catch {
+    throw new GeminiError("gemini-unavailable", 502);
+  }
+  return normalizeGeminiComparison(parsed);
 }
 
 export function extractGeneratedImage(payload) {
